@@ -39,7 +39,7 @@ namespace Gsplat
         uint m_sortsBeforeRecomputeCutouts = 0;
         public bool ComputeSortRequired = true;
         public bool ComputeCutoutsRequired = true;
-        Dictionary<ulong, (Vector3, Vector3)> m_prevCamTransforms;
+        Dictionary<ulong, (Vector3, Quaternion)> m_prevCamTransforms;
 
         GsplatCutout.ShaderData[] m_cutoutsData;
         uint m_prevSplatCount;
@@ -47,7 +47,7 @@ namespace Gsplat
         public GsplatRendererImpl(uint splatCount)
         {
             SplatCount = splatCount;
-            m_prevCamTransforms = new Dictionary<ulong, (Vector3, Vector3)>();
+            m_prevCamTransforms = new Dictionary<ulong, (Vector3, Quaternion)>();
             CreateResources(splatCount);
             CreatePropertyBlock();
         }
@@ -96,7 +96,12 @@ namespace Gsplat
             if (cutouts.Count == 0)
             {
                 if (m_cutoutsData.Length > 0)
+                {
+                    // OrderBuffer still holds the cut-down list: rebuild and sort it this frame,
+                    // or draws until the next scheduled sort would read stale entries.
                     SorterResource.Initialized = false;
+                    ComputeSortRequired = true;
+                }
                 m_cutoutsData = Array.Empty<GsplatCutout.ShaderData>();
                 m_remainingCount = GsplatResource.UploadedCount;
                 m_bounds = m_gsplatAsset.Bounds;
@@ -203,22 +208,27 @@ namespace Gsplat
             {
                 var cam = s_cameras[i];
                 var id = GsplatUtils.GetObjectId(cam);
-                if (m_prevCamTransforms.TryGetValue(id, out (Vector3, Vector3) prevCamTransform))
+                var camTransform = cam.transform;
+                var camPos = camTransform.position;
+                var camRot = camTransform.rotation;
+                if (m_prevCamTransforms.TryGetValue(id, out var prevCamTransform))
                 {
-                    (Vector3 prevCamPos, Vector3 prevCamRot) = prevCamTransform;
+                    var (prevCamPos, prevCamRot) = prevCamTransform;
 
-                    if ((cam.transform.position - prevCamPos).magnitude >
+                    // Quaternion.Angle is the true rotation in degrees. Euler deltas jump at the
+                    // 0/360 wrap and don't add up correctly across axes.
+                    if ((camPos - prevCamPos).magnitude >
                         GsplatSettings.Instance.CameraTranslationRefreshTreshold
-                        || (cam.transform.eulerAngles - prevCamRot).magnitude >
+                        || Quaternion.Angle(camRot, prevCamRot) >
                         GsplatSettings.Instance.CameraRotationRefreshTreshold)
                     {
-                        m_prevCamTransforms[id] = (cam.transform.position, cam.transform.eulerAngles);
+                        m_prevCamTransforms[id] = (camPos, camRot);
                         ForceRefresh();
                     }
                 }
                 else
                 {
-                    m_prevCamTransforms.Add(id, (cam.transform.position, cam.transform.eulerAngles));
+                    m_prevCamTransforms.Add(id, (camPos, camRot));
                     ForceRefresh();
                 }
             }
@@ -238,7 +248,9 @@ namespace Gsplat
                 cutoutsRefreshRate = 0;
             }
 
-            RefreshOnCameraMove();
+            // Always mode sorts every frame anyway, so skip the per-camera transform checks.
+            if (mode != GsplatRenderer.GsplatSortMode.Always)
+                RefreshOnCameraMove();
 
             ComputeSortRequired = false;
             ComputeCutoutsRequired = false;

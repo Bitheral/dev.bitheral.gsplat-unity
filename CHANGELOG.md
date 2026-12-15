@@ -15,9 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `SH Degree` on `GsplatRenderer` now selects the matching shader variant, so lowering it also skips fetching and decoding the unused SH coefficients. Previously the variant always followed the asset's `SH Bands`. This also applies to global sorting.
 
+- Depth keys are no longer recomputed on frames where a renderer skips its sort (`Sort Every N Frames`). This also keeps the keys sorted for the global merge on those frames.
+
 - Removed per-frame managed allocations from gathering cutouts, enumerating cameras, computing world bounds and gathering active renderers, which avoids GC hitches on mobile.
 
+- In `Always` sort mode, renderers no longer check every camera's transform each frame, because they sort every frame anyway.
+
 ### Fixed
+
+- Fixed the first sort computing depth through an uninitialized `OrderBuffer` (the payload was initialized after the depth pass). On Metal this could read out of bounds.
+
+- Fixed stale splat order for frames after the last cutout is removed while using `Sort Every N Frames`. The order is now rebuilt and sorted in the same frame.
+
+- The camera rotation refresh threshold now measures the actual rotation angle. Previously a change in Euler angles across the 0°/360° wrap counted as a large rotation and forced unnecessary sorts.
 
 - Fixed default shader and material loading when the package is embedded or installed at a nonstandard path. ([#47](https://github.com/wuyize25/gsplat-unity/pull/47) by [@azrogers](https://github.com/azrogers))
 

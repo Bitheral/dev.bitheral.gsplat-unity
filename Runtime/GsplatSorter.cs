@@ -199,7 +199,17 @@ namespace Gsplat
             cmd.BeginSample(k_depthPassName);
             foreach (var gs in m_activeGsplats)
             {
-                if (gs.RemainingCount <= 0) continue;
+                // Depth keys are only read by the sort, and by the global merge, which needs them
+                // to still be sorted. So frames that skip the sort skip this pass too.
+                if (!gs.ComputeSortRequired || gs.RemainingCount <= 0) continue;
+
+                // Depth is gathered through OrderBuffer, so it must hold valid indices first.
+                if (gs.SorterResource is Resource { Initialized: false } res)
+                {
+                    m_sortPass.InitPayload(cmd, res.OrderBuffer, (uint)res.OrderBuffer.count);
+                    res.Initialized = true;
+                }
+
                 gs.ComputeDepth(cmd, camera.worldToCameraMatrix * gs.transform.localToWorldMatrix);
             }
 
@@ -212,12 +222,6 @@ namespace Gsplat
                 if (gs.SorterResource is not Resource res) continue;
                 if (!gs.ComputeSortRequired || gs.RemainingCount <= 0)
                     continue;
-
-                if (!res.Initialized)
-                {
-                    m_sortPass.InitPayload(cmd, res.OrderBuffer, (uint)res.OrderBuffer.count);
-                    res.Initialized = true;
-                }
 
                 m_sortPass.Dispatch(cmd, new GsplatSortPass.Args
                 {
