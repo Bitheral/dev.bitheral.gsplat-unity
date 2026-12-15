@@ -86,6 +86,7 @@ Most of the cost is drawing overlapping translucent splats, so splat count and p
 - Lower the URP `Render Scale` (0.6–0.75), and turn off MSAA and HDR. Splats are soft, so the drop in resolution is barely visible.
 - Prune at import with `Opacity Prune Threshold`, and use a low `SH Degree` (0–1). Each lower degree selects a cheaper shader variant.
 - Enable `Use 16 Bit Sort Keys` in `Project Settings > Gsplat` to halve the sort cost, and consider `Sort Every N Frames` for static scenes.
+- Enable `Projection Prepass` in `Project Settings > Gsplat`. Each splat is then projected once per frame in a compute pass instead of once per quad corner, and splats outside the view are culled there. It costs 32 bytes of GPU memory per splat.
 - Keep `Enable Global Sort` off unless splats from different renderers must interleave. It duplicates the splat data on the GPU and merges every frame.
 - On iOS, set `Application.targetFrameRate = 60`, otherwise the app is capped at 30 fps.
 

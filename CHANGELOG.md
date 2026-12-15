@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added an opt-in `Use 16 Bit Sort Keys` option to `Project Settings > Gsplat`. Depth keys are quantized to 16 bits over each renderer's depth range, so the GPU radix sort runs 2 passes instead of 4, roughly halving the sort cost. It is ignored while global sort is active.
 
+- Added an opt-in `Projection Prepass` option to `Project Settings > Gsplat` (Built-in pipeline and URP). A compute pass projects each sorted splat once per camera and culls splats outside the view, so the vertex shader no longer repeats the projection and SH evaluation for all four quad corners. The vertex shader checks that the pass ran for the camera drawing, and otherwise (other cameras, XR eyes) uses the full path.
+
 - Renderers outside a camera's frustum now skip the depth and sort passes for that camera.
 
 ### Changed

@@ -68,13 +68,15 @@ namespace Gsplat
         readonly HashSet<IGsplat> m_gsplats = new();
         readonly HashSet<Camera> m_camerasInjected = new();
         readonly List<IGsplat> m_activeGsplats = new();
-        readonly List<IGsplat> m_sortGsplats = new(); // active, sorting this frame, and inside the camera frustum
+        readonly List<IGsplat> m_visibleGsplats = new(); // active and inside the camera frustum
+        readonly List<IGsplat> m_sortGsplats = new(); // visible and sorting this frame
         readonly Plane[] m_frustumPlanes = new Plane[6];
         readonly HashSet<ulong> m_warnedUncompressed = new();
         GsplatSortPass m_sortPass;
         public const string k_passName = "SortGsplats";
         const string k_depthPassName = "Gsplat.ComputeDepth";
         const string k_radixSortPassName = "Gsplat.RadixSort";
+        const string k_projectPassName = "Gsplat.Project";
 
         readonly GsplatGlobalRenderer m_globalRenderer = new();
 
@@ -208,13 +210,16 @@ namespace Gsplat
             // Renderers outside the camera frustum are skipped as well: Unity culls their draw with the same
             // bounds, and the global merge keeps using their last sorted keys.
             GeometryUtility.CalculateFrustumPlanes(camera.cullingMatrix, m_frustumPlanes);
+            m_visibleGsplats.Clear();
             m_sortGsplats.Clear();
             foreach (var gs in m_activeGsplats)
             {
-                if (!gs.ComputeSortRequired || gs.RemainingCount <= 0) continue;
+                if (gs.RemainingCount <= 0) continue;
                 if (gs is GsplatRenderer renderer &&
                     !GeometryUtility.TestPlanesAABB(m_frustumPlanes, renderer.WorldBounds)) continue;
-                m_sortGsplats.Add(gs);
+                m_visibleGsplats.Add(gs);
+                if (gs.ComputeSortRequired)
+                    m_sortGsplats.Add(gs);
             }
 
             // --- Per-renderer depth computation ---
@@ -252,6 +257,17 @@ namespace Gsplat
             }
 
             cmd.EndSample(k_radixSortPassName);
+
+            // --- Projection prepass (every frame, after the order is final) ---
+            // XR eyes each need their own projection; their draws use the full vertex shader path.
+            if (GsplatSettings.Instance.ProjectionPrepass && !GlobalRenderEnabled && !camera.stereoEnabled)
+            {
+                cmd.BeginSample(k_projectPassName);
+                foreach (var gs in m_visibleGsplats)
+                    if (gs is GsplatRenderer renderer)
+                        renderer.Project(cmd, camera);
+                cmd.EndSample(k_projectPassName);
+            }
 
             // --- Global K-way merge ---
             if (GlobalRenderEnabled)

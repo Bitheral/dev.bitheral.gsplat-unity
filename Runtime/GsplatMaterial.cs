@@ -45,5 +45,8 @@ namespace Gsplat
 
         public ComputeShader CalcDepthShader;
         public ComputeShader InitOrderShader;
+
+        [Tooltip("Projection prepass kernels \"Project0\"..\"Project4\" (one per SH band count). Optional.")]
+        public ComputeShader ProjectShader;
     }
 }

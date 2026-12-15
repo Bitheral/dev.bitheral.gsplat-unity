@@ -67,6 +67,9 @@ namespace Gsplat
         /// <summary>World-space bounds of the splat centers, as used to cull the draw.</summary>
         internal Bounds WorldBounds => GsplatUtils.CalcWorldBounds(Bounds, transform);
 
+        internal void Project(CommandBuffer cmd, Camera camera) =>
+            m_renderer.Project(cmd, camera, camera.worldToCameraMatrix * transform.localToWorldMatrix);
+
         public GsplatCutout[] Cutouts
         {
             get

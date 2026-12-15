@@ -26,6 +26,30 @@ namespace Gsplat
         public GraphicsBuffer BoundsBuffer { get; private set; }
         public ISorterResource SorterResource { get; private set; }
 
+        // Projection prepass output (SplatViewData, 32 bytes per splat) and the view it was computed for.
+        // ViewDataBuffer holds one element until the prepass is first enabled, then SplatCount.
+        public GraphicsBuffer ViewDataBuffer { get; private set; }
+        public GraphicsBuffer ViewMetaBuffer { get; private set; }
+        const int k_viewDataStride = 32;
+        const int k_viewMetaCount = 4; // GSPLAT_VIEW_META_COUNT
+
+        // Captured in Render for the prepass, which runs later in the frame.
+        int m_drawSHBands;
+        float m_brightness = 1.0f;
+        bool m_gammaToLinear;
+
+        static readonly string[] k_projectKernels = { "Project0", "Project1", "Project2", "Project3", "Project4" };
+        static readonly int k_viewData = Shader.PropertyToID("_ViewData");
+        static readonly int k_viewMeta = Shader.PropertyToID("_ViewMeta");
+        static readonly int k_usePrepass = Shader.PropertyToID("_UsePrepass");
+        static readonly int k_prepassFrame = Shader.PropertyToID("_PrepassFrame");
+        static readonly int k_frameStamp = Shader.PropertyToID("_FrameStamp");
+        static readonly int k_matrixMv = Shader.PropertyToID("_MatrixMV");
+        static readonly int k_matrixV = Shader.PropertyToID("_MatrixV");
+        static readonly int k_projMatrix = Shader.PropertyToID("_ProjMatrix");
+        static readonly int k_screenSize = Shader.PropertyToID("_ScreenSize");
+        static readonly int k_orthographic = Shader.PropertyToID("_Orthographic");
+
         static readonly int k_orderBuffer = Shader.PropertyToID("_OrderBuffer");
         static readonly int k_matrixM = Shader.PropertyToID("_MATRIX_M");
         static readonly int k_splatInstanceSize = Shader.PropertyToID("_SplatInstanceSize");
@@ -187,12 +211,19 @@ namespace Gsplat
             CutoutsBuffer = null;
             OrderSizeBuffer = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments, 1, sizeof(uint));
             BoundsBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 6, sizeof(uint));
+            // The vertex shader declares both buffers, so they are always bound. Zeroed meta never matches a
+            // real view matrix, so the vertex shader takes the full path until the prepass has run.
+            ViewDataBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, k_viewDataStride);
+            ViewMetaBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, k_viewMetaCount, 4 * sizeof(uint));
+            ViewMetaBuffer.SetData(new uint[k_viewMetaCount * 4]);
         }
 
         void CreatePropertyBlock()
         {
             m_propertyBlock ??= new MaterialPropertyBlock();
             m_propertyBlock.SetBuffer(k_orderBuffer, OrderBuffer);
+            m_propertyBlock.SetBuffer(k_viewData, ViewDataBuffer);
+            m_propertyBlock.SetBuffer(k_viewMeta, ViewMetaBuffer);
         }
 
         public void Dispose()
@@ -208,6 +239,10 @@ namespace Gsplat
             OrderSizeBuffer = null;
             BoundsBuffer?.Dispose();
             BoundsBuffer = null;
+            ViewDataBuffer?.Dispose();
+            ViewDataBuffer = null;
+            ViewMetaBuffer?.Dispose();
+            ViewMetaBuffer = null;
         }
 
         public void ForceRefresh()
@@ -318,6 +353,15 @@ namespace Gsplat
             m_propertyBlock.SetFloat(k_scaleFactor, scaleFactor);
             m_propertyBlock.SetMatrix(k_matrixM, transform.localToWorldMatrix);
 
+            m_drawSHBands = shBands;
+            m_brightness = brightness;
+            m_gammaToLinear = gammaToLinear;
+            var usePrepass = PrepassEnabled;
+            if (usePrepass)
+                EnsureViewDataBuffer();
+            m_propertyBlock.SetInteger(k_usePrepass, usePrepass ? 1 : 0);
+            m_propertyBlock.SetInteger(k_prepassFrame, Time.frameCount);
+
             uint order = Math.Clamp(renderOrder, 0, GsplatSettings.Instance.MaxRenderOrder - 1);
             var rp = new RenderParams(m_gsplatAsset.GsplatMaterial.Materials[shBands][order])
             {
@@ -328,6 +372,54 @@ namespace Gsplat
 
             Graphics.RenderMeshPrimitives(rp, GsplatSettings.Instance.Mesh, 0,
                 Mathf.CeilToInt(m_remainingCount / (float)GsplatSettings.Instance.SplatInstanceSize));
+        }
+
+        bool PrepassEnabled => GsplatSettings.Instance.ProjectionPrepass && m_gsplatAsset &&
+                               m_gsplatAsset.GsplatMaterial.ProjectShader;
+
+        // Grows the view data buffer to one entry per splat. Runs in Render, before the draw captures the
+        // property block, so the draw never references a buffer replaced later in the frame.
+        void EnsureViewDataBuffer()
+        {
+            if (ViewDataBuffer.count >= SplatCount)
+                return;
+            ViewDataBuffer.Dispose();
+            ViewDataBuffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, (int)SplatCount, k_viewDataStride)
+                { name = "Gsplat.ViewData" };
+            m_propertyBlock.SetBuffer(k_viewData, ViewDataBuffer);
+        }
+
+        /// <summary>
+        /// Projection prepass: computes each sorted splat's screen footprint and color once for this camera, so
+        /// the vertex shader does not repeat it for all four quad corners. Splats behind the camera, outside the
+        /// frustum, smaller than 2 pixels or fully transparent are marked culled.
+        /// </summary>
+        public void Project(CommandBuffer cmd, Camera camera, Matrix4x4 matrixMv)
+        {
+            if (m_remainingCount == 0 || !PrepassEnabled || ViewDataBuffer.count < m_remainingCount)
+                return;
+
+            var cs = m_gsplatAsset.GsplatMaterial.ProjectShader;
+            int kernel = cs.FindKernel(k_projectKernels[m_drawSHBands]);
+            if (!m_gsplatAsset.SetupProjection(cmd, cs, kernel, GsplatResource, m_drawSHBands))
+                return;
+
+            cmd.SetComputeBufferParam(cs, kernel, k_orderBuffer, OrderBuffer);
+            cmd.SetComputeBufferParam(cs, kernel, k_viewData, ViewDataBuffer);
+            cmd.SetComputeBufferParam(cs, kernel, k_viewMeta, ViewMetaBuffer);
+            cmd.SetComputeIntParam(cs, k_splatCount, (int)m_remainingCount);
+            cmd.SetComputeMatrixParam(cs, k_matrixMv, matrixMv);
+            cmd.SetComputeMatrixParam(cs, k_matrixV, camera.worldToCameraMatrix);
+            // Used for culling and the focal length only; the vertex shader applies the real GPU projection.
+            cmd.SetComputeMatrixParam(cs, k_projMatrix, camera.projectionMatrix);
+            // Matches _ScreenParams in both the built-in pipeline and URP (which sets the unscaled camera size).
+            cmd.SetComputeVectorParam(cs, k_screenSize, new Vector4(camera.pixelWidth, camera.pixelHeight, 0, 0));
+            cmd.SetComputeFloatParam(cs, k_orthographic, camera.orthographic ? 1.0f : 0.0f);
+            cmd.SetComputeIntParam(cs, k_frameStamp, Time.frameCount);
+            cmd.SetComputeIntParam(cs, k_shDegree, m_drawSHBands);
+            cmd.SetComputeFloatParam(cs, k_brightness, m_brightness);
+            cmd.SetComputeIntParam(cs, k_gammaToLinear, m_gammaToLinear ? 1 : 0);
+            cmd.DispatchCompute(cs, kernel, (int)GsplatUtils.DivRoundUp(m_remainingCount, 256), 1, 1);
         }
     }
 }

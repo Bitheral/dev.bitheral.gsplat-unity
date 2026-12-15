@@ -10,20 +10,26 @@ StructuredBuffer<float3> _ScaleBuffer;
 StructuredBuffer<float4> _RotationBuffer;
 StructuredBuffer<float4> _ColorBuffer;
 
+// Per-splat data shared by the vertex shader and the projection prepass. False when behind the camera.
+bool InitSplatCenter(uint id, float4x4 modelView, out SplatCenter center, out SplatCovariance cov, out float4 color)
+{
+    cov = (SplatCovariance)0;
+    color = 0;
+    float3 modelCenter = _PositionBuffer[id];
+    if (!InitCenter(modelView, modelCenter, center))
+        return false;
+    cov = CalcCovariance(_RotationBuffer[id], _ScaleBuffer[id]);
+    color = _ColorBuffer[id];
+    color.rgb = color.rgb * SH_C0 + 0.5;
+    return true;
+}
+
 bool InitSplatData(SplatSource source, float4x4 modelView, out SplatCenter center, out SplatCorner corner,
                    out float4 color)
 {
-    float3 modelCenter = _PositionBuffer[source.id];
-    if (!InitCenter(modelView, modelCenter, center))
-        return false;
-    float4 quat = _RotationBuffer[source.id];
-    float3 scale = _ScaleBuffer[source.id];
-    SplatCovariance cov = CalcCovariance(quat, scale);
-    if (!InitCorner(source, cov, center, corner))
-        return false;
-    color = _ColorBuffer[source.id];
-    color.rgb = color.rgb * SH_C0 + 0.5;
-    return true;
+    corner = (SplatCorner)0;
+    SplatCovariance cov;
+    return InitSplatCenter(source.id, modelView, center, cov, color) && InitCorner(source, cov, center, corner);
 }
 
 #ifndef SH_BANDS_0

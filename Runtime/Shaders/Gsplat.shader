@@ -27,6 +27,7 @@ Shader "Gsplat/Standard"
 
             #include "UnityCG.cginc"
             #include "Gsplat.hlsl"
+            #include "GsplatViewData.hlsl"
             #ifdef UNCOMPRESSED
             #include "GsplatUncompressed.hlsl"
             #endif
@@ -43,6 +44,26 @@ Shader "Gsplat/Standard"
             float _Brightness;
             float _ScaleFactor;
             StructuredBuffer<uint> _OrderBuffer;
+
+            // Projection prepass output (ProjectSplats.hlsl). Always bound; only read when _UsePrepass is set.
+            int _UsePrepass;
+            uint _PrepassFrame;
+            StructuredBuffer<SplatViewData> _ViewData;
+            StructuredBuffer<uint4> _ViewMeta;
+
+            // True when the prepass ran this frame for the view being drawn: same view matrix, focal length
+            // and target size. Other cameras and XR eyes fall back to projecting in this shader.
+            bool PrepassMatches()
+            {
+                if (_UsePrepass == 0)
+                    return false;
+                uint4 meta = _ViewMeta[3];
+                return all(_ViewMeta[0] == asuint(UNITY_MATRIX_V[0])) &&
+                       all(_ViewMeta[1] == asuint(UNITY_MATRIX_V[1])) &&
+                       all(_ViewMeta[2] == asuint(UNITY_MATRIX_V[2])) &&
+                       all(meta == uint4(asuint(UNITY_MATRIX_P[0][0]), asuint(_ScreenParams.x),
+                                         asuint(_ScreenParams.y), _PrepassFrame));
+            }
 
             struct appdata
             {
@@ -64,7 +85,7 @@ Shader "Gsplat/Standard"
                 if (source.order >= _SplatCount)
                     return false;
 
-                source.id = _OrderBuffer[source.order];
+                source.id = 0; // read only by the full path, see vert
                 source.cornerUV = float2(v.vertex.x, v.vertex.y) * _ScaleFactor;
                 return true;
             }
@@ -90,6 +111,29 @@ Shader "Gsplat/Standard"
                 SplatSource source;
                 if (!InitSource(v, source))
                     return o;
+
+                if (PrepassMatches())
+                {
+                    // Fast path: the prepass already projected this splat; only the corner remains.
+                    SplatViewData data = _ViewData[source.order];
+                    float clip = asfloat(data.a.w);
+                    if (clip <= 0.0)
+                        return o;
+
+                    float4 proj = mul(UNITY_MATRIX_P, float4(asfloat(data.a.xyz), 1.0));
+                    proj.z = clamp(proj.z, -abs(proj.w), abs(proj.w));
+                    // Same as InitCorner followed by ClipCorner.
+                    float2 uv = source.cornerUV * clip;
+                    float2 offset = (uv.x * UnpackHalf2(data.b.x) + uv.y * UnpackHalf2(data.b.y)) *
+                                    (proj.ww / _ScreenParams.xy);
+
+                    o.vertex = proj + float4(offset.x, _ProjectionParams.x * offset.y, 0, 0);
+                    o.color = float4(UnpackHalf2(data.b.z), UnpackHalf2(data.b.w));
+                    o.uv = uv;
+                    return o;
+                }
+
+                source.id = _OrderBuffer[source.order];
 
                 SplatCenter center;
                 SplatCorner corner;

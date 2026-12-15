@@ -1,0 +1,30 @@
+// Copyright (c) 2026 Yize Wu
+// SPDX-License-Identifier: MIT
+
+// Projection prepass for Spark-packed splats: one kernel per SH band count, indexed by name "Project<n>".
+
+#pragma kernel Project0 SH_BANDS_0
+#pragma kernel Project1 SH_BANDS_1
+#pragma kernel Project2 SH_BANDS_2
+#pragma kernel Project3 SH_BANDS_3
+#pragma kernel Project4 SH_BANDS_4
+
+// Stand-ins for the camera globals that Gsplat.hlsl reads, set per camera by GsplatRendererImpl.Project.
+float4x4 _ProjMatrix;
+float4 _ScreenSize;
+float _Orthographic;
+#define UNITY_MATRIX_P _ProjMatrix
+#define _ScreenParams _ScreenSize
+#define unity_OrthoParams float4(0, 0, 0, _Orthographic)
+#define UNITY_PI 3.14159265359
+
+#include "GsplatSpark.hlsl"
+#include "ProjectSplats.hlsl"
+
+#define GROUP_SIZE 256
+
+[numthreads(GROUP_SIZE, 1, 1)] void Project0(uint3 id : SV_DispatchThreadID) { ProjectSplat(id.x); }
+[numthreads(GROUP_SIZE, 1, 1)] void Project1(uint3 id : SV_DispatchThreadID) { ProjectSplat(id.x); }
+[numthreads(GROUP_SIZE, 1, 1)] void Project2(uint3 id : SV_DispatchThreadID) { ProjectSplat(id.x); }
+[numthreads(GROUP_SIZE, 1, 1)] void Project3(uint3 id : SV_DispatchThreadID) { ProjectSplat(id.x); }
+[numthreads(GROUP_SIZE, 1, 1)] void Project4(uint3 id : SV_DispatchThreadID) { ProjectSplat(id.x); }

@@ -33,9 +33,6 @@ struct SplatCorner
 {
     float2 offset; // corner offset from center in clip space
     float2 uv; // corner uv
-    #if GSPLAT_AA
-    float aaFactor; // for scenes generated with antialiasing
-    #endif
 };
 
 const float4 discardVec = float4(0.0, 0.0, 2.0, 1.0);
@@ -95,9 +92,12 @@ SplatCovariance CalcCovariance(float4 quat, float3 scale)
     return cov;
 }
 
-// calculate the clip-space offset from the center for this gaussian
-bool InitCorner(SplatSource source, SplatCovariance covariance, SplatCenter center, out SplatCorner corner)
+// Per-splat part of the projection: the ellipse's two axes in pixels (v1 major, v2 minor).
+// Returns false when the splat is culled (smaller than 2 pixels, or outside the frustum's x/y bounds).
+bool CalcAxes(SplatCovariance covariance, SplatCenter center, out float2 v1, out float2 v2)
 {
+    v1 = 0;
+    v2 = 0;
     float3 covA = covariance.covA;
     float3 covB = covariance.covB;
     float3x3 Vrk = float3x3(
@@ -121,13 +121,6 @@ bool InitCorner(SplatSource source, SplatCovariance covariance, SplatCenter cent
     float3x3 W = center.modelView;
     float3x3 T = mul(J, W);
     float3x3 cov = mul(mul(T, Vrk), transpose(T));
-
-    #if GSPLAT_AA
-    // calculate AA factor
-    float detOrig = cov[0][0] * cov[1][1] - cov[0][1] * cov[0][1];
-    float detBlur = (cov[0][0] + 0.3) * (cov[1][1] + 0.3) - cov[0][1] * cov[0][1];
-    corner.aaFactor = sqrt(max(detOrig / detBlur, 0.0));
-    #endif
 
     float diagonal1 = cov[0][0] + 0.3;
     float offDiagonal = cov[0][1];
@@ -160,18 +153,35 @@ bool InitCorner(SplatSource source, SplatCovariance covariance, SplatCenter cent
     }
 
     float2 diagonalVector = normalize(float2(offDiagonal, lambda1 - diagonal1));
-    float2 v1 = l1 * diagonalVector;
-    float2 v2 = l2 * float2(diagonalVector.y, -diagonalVector.x);
+    v1 = l1 * diagonalVector;
+    v2 = l2 * float2(diagonalVector.y, -diagonalVector.x);
+    return true;
+}
 
+// calculate the clip-space offset from the center for this gaussian
+bool InitCorner(SplatSource source, SplatCovariance covariance, SplatCenter center, out SplatCorner corner)
+{
+    corner = (SplatCorner)0;
+    float2 v1, v2;
+    if (!CalcAxes(covariance, center, v1, v2))
+        return false;
+
+    float2 c = center.proj.ww / _ScreenParams.xy;
     corner.offset = (source.cornerUV.x * v1 + source.cornerUV.y * v2) * c;
     corner.uv = source.cornerUV;
-
     return true;
+}
+
+// Fraction of the quad to keep: shrinks it to where the gaussian falls below 1/255.
+// Only valid for alpha >= 1/255 (smaller alphas are never visible).
+float ClipFactor(float alpha)
+{
+    return min(1.0, sqrt(-log(1.0 / 255.0 / alpha)) / 2.0);
 }
 
 void ClipCorner(inout SplatCorner corner, float alpha)
 {
-    float clip = min(1.0, sqrt(-log(1.0 / 255.0 / alpha)) / 2.0);
+    float clip = ClipFactor(alpha);
     corner.offset *= clip;
     corner.uv *= clip;
 }

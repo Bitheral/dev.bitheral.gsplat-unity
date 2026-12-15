@@ -228,5 +228,13 @@ namespace Gsplat
 
         public abstract void InitOrder(ISorterResource sorterResource, GsplatResource resource,
             bool updateBounds);
+
+        /// <summary>
+        /// Binds this asset's splat buffers to a projection prepass kernel (see ProjectSplats.hlsl), for a kernel
+        /// built with <paramref name="shBands"/> SH bands. Returns false when this asset type has no prepass, in
+        /// which case the vertex shader projects every splat itself.
+        /// </summary>
+        public virtual bool SetupProjection(CommandBuffer cmd, ComputeShader cs, int kernel, GsplatResource resource,
+            int shBands) => false;
     }
 }

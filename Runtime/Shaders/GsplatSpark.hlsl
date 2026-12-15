@@ -63,19 +63,26 @@ void UnpackSplat(uint4 packedData, out float4 color, out float3 modelCenter, out
     quat = DecodeQuatOctXyz88R8(uQuat);
 }
 
-bool InitSplatData(SplatSource source, float4x4 modelView, out SplatCenter center, out SplatCorner corner,
-                   out float4 color)
+// Per-splat data shared by the vertex shader and the projection prepass. False when behind the camera.
+bool InitSplatCenter(uint id, float4x4 modelView, out SplatCenter center, out SplatCovariance cov, out float4 color)
 {
-    uint4 packedSplat = _PackedSplatsBuffer[source.id];
+    uint4 packedSplat = _PackedSplatsBuffer[id];
     float3 modelCenter, scale;
     float4 quat;
     UnpackSplat(packedSplat, color, modelCenter, scale, quat);
+    cov = (SplatCovariance)0;
     if (!InitCenter(modelView, modelCenter, center))
         return false;
-    SplatCovariance cov = CalcCovariance(quat, scale);
-    if (!InitCorner(source, cov, center, corner))
-        return false;
+    cov = CalcCovariance(quat, scale);
     return true;
+}
+
+bool InitSplatData(SplatSource source, float4x4 modelView, out SplatCenter center, out SplatCorner corner,
+                   out float4 color)
+{
+    corner = (SplatCorner)0;
+    SplatCovariance cov;
+    return InitSplatCenter(source.id, modelView, center, cov, color) && InitCorner(source, cov, center, corner);
 }
 
 #ifndef SH_BANDS_0

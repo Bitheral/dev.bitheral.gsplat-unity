@@ -147,6 +147,22 @@ namespace Gsplat
             cmd.DispatchCompute(cs, kernelCalcDepthSpark, (int)GsplatUtils.DivRoundUp(res.UploadedCount, 1024), 1, 1);
         }
 
+        public override bool SetupProjection(CommandBuffer cmd, ComputeShader cs, int kernel, GsplatResource resource,
+            int shBands)
+        {
+            var res = (GsplatResourceSpark)resource;
+            cmd.SetComputeBufferParam(cs, kernel, k_packedSplatsBuffer, res.PackedSplatsBuffer);
+            if (shBands >= 1)
+                cmd.SetComputeBufferParam(cs, kernel, k_packedSH1Buffer, res.PackedSH1Buffer);
+            if (shBands >= 2)
+                cmd.SetComputeBufferParam(cs, kernel, k_packedSH2Buffer, res.PackedSH2Buffer);
+            if (shBands >= 3)
+                cmd.SetComputeBufferParam(cs, kernel, k_packedSH3Buffer, res.PackedSH3Buffer);
+            if (shBands >= 4)
+                cmd.SetComputeBufferParam(cs, kernel, k_packedSH4Buffer, res.PackedSH4Buffer);
+            return true;
+        }
+
         public override void InitOrder(ISorterResource sorterResource, GsplatResource resource, bool updateBounds)
         {
             var cs = GsplatMaterial.InitOrderShader;

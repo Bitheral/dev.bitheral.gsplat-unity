@@ -39,6 +39,15 @@ This pass sorts the splats by their depth to the camera. The sorting is performe
     3.  **DeviceRadixSort**: The `Upsweep`, `Scan`, and `Downsweep` kernels execute a device-wide radix sort. It sorts the depth values in the `b_sort` buffer. Crucially, it applies the same reordering operations to the `b_sortPayload` buffer.
 *   **Result**: After the sort, the `b_sortPayload` buffer (which is the `OrderBuffer` from `GsplatRendererImpl`) contains the original splat indices, now sorted from back-to-front based on their depth to the camera.
 
+*   **Culling**: Renderers whose world bounds are outside the camera frustum skip the depth and sort passes for that camera. Unity culls their draw with the same bounds.
+*   **16-bit keys** (optional, `Use 16 Bit Sort Keys`): `CalcDepth` quantizes depth to 16 bits over the renderer's view-space depth range (`DepthKey.hlsl`), so the radix sort runs 2 passes instead of 4.
+
+#### Projection Prepass (optional)
+
+With `Projection Prepass` enabled, `ProjectSpark.compute` / `ProjectUncompressed.compute` run every frame for each visible renderer, after the sort. For each sorted splat they compute what the vertex shader would compute for every corner: the view-space center, the two ellipse axes in pixels, the final color (SH, brightness, gamma), and the clip factor. They write it to a 32-byte `SplatViewData` entry, and mark splats behind the camera, outside the frustum, under 2 pixels or below alpha 1/255 as culled. Thread 0 also records the view matrix, focal length, target size and frame in `_ViewMeta`.
+
+The vertex shader uses this data only when `_ViewMeta` matches the camera that is drawing. Otherwise (another camera, an XR eye, a camera without the Gsplat pass) it runs the full path below, so results are never wrong, only slower.
+
 #### Render Pass
 
 With the splats sorted, they can now be drawn using `Gsplat.shader`.

@@ -80,6 +80,13 @@ namespace Gsplat
             "can swap order in very deep scenes. Ignored while global sort is active.")]
         public bool Use16BitSortKeys;
 
+        [Tooltip(
+            "Project each splat once per camera in a compute pass, instead of once per quad corner in the vertex " +
+            "shader, and cull splats outside the view there. Uses 32 bytes of GPU memory per splat. " +
+            "Cameras the pass did not run for (XR eyes, cameras without the Gsplat pass) automatically use the " +
+            "full vertex shader path. Applies to the Built-in pipeline and URP, without global sort.")]
+        public bool ProjectionPrepass;
+
         public uint SplatInstanceSize;
         public uint UploadBatchSize;
         [Range(1, 20)] public uint MaxRenderOrder;
@@ -141,6 +148,7 @@ namespace Gsplat
             GlobalMaterial = DefaultGlobalMaterial;
             Materials = DefaultMaterials;
             Use16BitSortKeys = false;
+            ProjectionPrepass = false;
             SplatInstanceSize = 128;
             UploadBatchSize = 100000;
             MaxRenderOrder = 1;
