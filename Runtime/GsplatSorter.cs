@@ -68,6 +68,8 @@ namespace Gsplat
         readonly HashSet<IGsplat> m_gsplats = new();
         readonly HashSet<Camera> m_camerasInjected = new();
         readonly List<IGsplat> m_activeGsplats = new();
+        readonly List<IGsplat> m_sortGsplats = new(); // active, sorting this frame, and inside the camera frustum
+        readonly Plane[] m_frustumPlanes = new Plane[6];
         readonly HashSet<ulong> m_warnedUncompressed = new();
         GsplatSortPass m_sortPass;
         public const string k_passName = "SortGsplats";
@@ -201,14 +203,24 @@ namespace Gsplat
 
         public void DispatchSort(CommandBuffer cmd, Camera camera)
         {
-            // --- Per-renderer depth computation ---
-            cmd.BeginSample(k_depthPassName);
+            // Renderers that sort for this camera. Depth keys are only read by the sort, and by the global
+            // merge, which needs them to still be sorted, so frames that skip the sort skip depth too.
+            // Renderers outside the camera frustum are skipped as well: Unity culls their draw with the same
+            // bounds, and the global merge keeps using their last sorted keys.
+            GeometryUtility.CalculateFrustumPlanes(camera.cullingMatrix, m_frustumPlanes);
+            m_sortGsplats.Clear();
             foreach (var gs in m_activeGsplats)
             {
-                // Depth keys are only read by the sort, and by the global merge, which needs them
-                // to still be sorted. So frames that skip the sort skip this pass too.
                 if (!gs.ComputeSortRequired || gs.RemainingCount <= 0) continue;
+                if (gs is GsplatRenderer renderer &&
+                    !GeometryUtility.TestPlanesAABB(m_frustumPlanes, renderer.WorldBounds)) continue;
+                m_sortGsplats.Add(gs);
+            }
 
+            // --- Per-renderer depth computation ---
+            cmd.BeginSample(k_depthPassName);
+            foreach (var gs in m_sortGsplats)
+            {
                 // Depth is gathered through OrderBuffer, so it must hold valid indices first.
                 if (gs.SorterResource is Resource { Initialized: false } res)
                 {
@@ -223,11 +235,9 @@ namespace Gsplat
 
             // --- Per-renderer radix sort ---
             cmd.BeginSample(k_radixSortPassName);
-            foreach (var gs in m_activeGsplats)
+            foreach (var gs in m_sortGsplats)
             {
                 if (gs.SorterResource is not Resource res) continue;
-                if (!gs.ComputeSortRequired || gs.RemainingCount <= 0)
-                    continue;
 
                 m_sortPass.Dispatch(cmd, new GsplatSortPass.Args
                 {

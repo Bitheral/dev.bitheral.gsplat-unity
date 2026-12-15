@@ -64,6 +64,9 @@ namespace Gsplat
             set => m_renderer.m_bounds = value;
         }
 
+        /// <summary>World-space bounds of the splat centers, as used to cull the draw.</summary>
+        internal Bounds WorldBounds => GsplatUtils.CalcWorldBounds(Bounds, transform);
+
         public GsplatCutout[] Cutouts
         {
             get

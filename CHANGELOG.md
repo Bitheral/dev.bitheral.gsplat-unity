@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added an opt-in `Use 16 Bit Sort Keys` option to `Project Settings > Gsplat`. Depth keys are quantized to 16 bits over each renderer's depth range, so the GPU radix sort runs 2 passes instead of 4, roughly halving the sort cost. It is ignored while global sort is active.
 
+- Renderers outside a camera's frustum now skip the depth and sort passes for that camera.
+
 ### Changed
 
 - `SH Degree` on `GsplatRenderer` now selects the matching shader variant, so lowering it also skips fetching and decoding the unused SH coefficients. Previously the variant always followed the asset's `SH Bands`. This also applies to global sorting.
