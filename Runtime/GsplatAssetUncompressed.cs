@@ -25,6 +25,7 @@ namespace Gsplat
         static readonly int k_rotationBuffer = Shader.PropertyToID("_RotationBuffer");
         static readonly int k_colorBuffer = Shader.PropertyToID("_ColorBuffer");
         static readonly int k_shBuffer = Shader.PropertyToID("_SHBuffer");
+        static readonly int k_shCoeffStride = Shader.PropertyToID("_SHCoeffStride");
         static readonly int k_splatCount = Shader.PropertyToID("_SplatCount");
         static readonly int k_matrixMv = Shader.PropertyToID("_MatrixMV");
         static readonly int k_depthBuffer = Shader.PropertyToID("_DepthBuffer");
@@ -91,7 +92,10 @@ namespace Gsplat
             propertyBlock.SetBuffer(k_rotationBuffer, res.RotationBuffer);
             propertyBlock.SetBuffer(k_colorBuffer, res.ColorBuffer);
             if (SHBands > 0)
+            {
                 propertyBlock.SetBuffer(k_shBuffer, res.SHBuffer);
+                propertyBlock.SetInteger(k_shCoeffStride, GsplatUtils.SHBandsToCoefficientCount(SHBands));
+            }
         }
 
         public override void ComputeDepth(CommandBuffer cmd, Matrix4x4 matrixMv,

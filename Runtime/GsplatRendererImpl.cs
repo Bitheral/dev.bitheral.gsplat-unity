@@ -90,9 +90,10 @@ namespace Gsplat
             return count[0];
         }
 
-        public void DispatchInitOrder(GsplatCutout[] cutouts, Matrix4x4 matrixWorld, bool cutoutsUpdateBounds)
+        public void DispatchInitOrder(IReadOnlyList<GsplatCutout> cutouts, Matrix4x4 matrixWorld,
+            bool cutoutsUpdateBounds)
         {
-            if (cutouts.Length == 0)
+            if (cutouts.Count == 0)
             {
                 if (m_cutoutsData.Length > 0)
                     SorterResource.Initialized = false;
@@ -107,22 +108,23 @@ namespace Gsplat
 
             SorterResource.Initialized = true;
 
-            var cutoutsUnchanged = m_cutoutsData.Length == cutouts.Length;
-            var updatedCutoutsData = new GsplatCutout.ShaderData[cutouts.Length];
-            for (int i = 0; i != cutouts.Length; i++)
+            // Compare before allocating, so static cutouts create no garbage per sort.
+            var cutoutsUnchanged = m_cutoutsData.Length == cutouts.Count &&
+                                   m_prevSplatCount == GsplatResource.UploadedCount;
+            for (int i = 0; cutoutsUnchanged && i < cutouts.Count; i++)
             {
-                updatedCutoutsData[i] = cutouts[i].GetShaderData(matrixWorld);
-                if (cutoutsUnchanged)
-                    if (updatedCutoutsData[i].matrix != m_cutoutsData[i].matrix ||
-                        updatedCutoutsData[i].typeAndFlags != m_cutoutsData[i].typeAndFlags)
-                        cutoutsUnchanged = false;
+                var data = cutouts[i].GetShaderData(matrixWorld);
+                cutoutsUnchanged = data.matrix == m_cutoutsData[i].matrix &&
+                                   data.typeAndFlags == m_cutoutsData[i].typeAndFlags;
             }
 
-            if (cutoutsUnchanged && m_prevSplatCount == GsplatResource.UploadedCount)
+            if (cutoutsUnchanged)
                 return;
 
             m_prevSplatCount = GsplatResource.UploadedCount;
-            m_cutoutsData = updatedCutoutsData;
+            m_cutoutsData = new GsplatCutout.ShaderData[cutouts.Count];
+            for (int i = 0; i < cutouts.Count; i++)
+                m_cutoutsData[i] = cutouts[i].GetShaderData(matrixWorld);
             CutoutsBuffer = m_gsplatAsset.UpdateCutoutsBuffer(CutoutsBuffer, m_cutoutsData);
             if (cutoutsUpdateBounds)
                 m_gsplatAsset.UpdateBoundsBuffer(BoundsBuffer);
@@ -189,10 +191,17 @@ namespace Gsplat
             m_sortsBeforeRecomputeCutouts = 0;
         }
 
+        static Camera[] s_cameras = new Camera[4];
+
         public void RefreshOnCameraMove()
         {
-            foreach (var cam in Camera.allCameras)
+            // Camera.allCameras allocates a new array on every call.
+            if (s_cameras.Length < Camera.allCamerasCount)
+                s_cameras = new Camera[Camera.allCamerasCount];
+            var cameraCount = Camera.GetAllCameras(s_cameras);
+            for (int i = 0; i < cameraCount; i++)
             {
+                var cam = s_cameras[i];
                 var id = GsplatUtils.GetObjectId(cam);
                 if (m_prevCamTransforms.TryGetValue(id, out (Vector3, Vector3) prevCamTransform))
                 {
@@ -269,13 +278,16 @@ namespace Gsplat
             m_propertyBlock.SetInteger(k_splatCount, (int)m_remainingCount);
             m_propertyBlock.SetInteger(k_gammaToLinear, gammaToLinear ? 1 : 0);
             m_propertyBlock.SetInteger(k_splatInstanceSize, (int)GsplatSettings.Instance.SplatInstanceSize);
-            m_propertyBlock.SetInteger(k_shDegree, Math.Min(m_gsplatAsset.SHBands, shDegree));
+            // Pick the shader variant from the degree actually rendered, so a lower SH Degree
+            // also skips fetching and decoding the unused SH coefficients.
+            int shBands = Math.Clamp(shDegree, 0, m_gsplatAsset.SHBands);
+            m_propertyBlock.SetInteger(k_shDegree, shBands);
             m_propertyBlock.SetFloat(k_brightness, brightness);
             m_propertyBlock.SetFloat(k_scaleFactor, scaleFactor);
             m_propertyBlock.SetMatrix(k_matrixM, transform.localToWorldMatrix);
 
             uint order = Math.Clamp(renderOrder, 0, GsplatSettings.Instance.MaxRenderOrder - 1);
-            var rp = new RenderParams(m_gsplatAsset.Materials[order])
+            var rp = new RenderParams(m_gsplatAsset.GsplatMaterial.Materials[shBands][order])
             {
                 worldBounds = GsplatUtils.CalcWorldBounds(m_bounds, transform),
                 matProps = m_propertyBlock,

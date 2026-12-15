@@ -24,6 +24,7 @@ namespace Gsplat
         uint m_totalSplatCount;
         uint m_totalRemainingCount; // sum of RemainingCounts; valid entries in GlobalOrderBuffer after merge
         byte m_globalSHBands;
+        byte m_drawSHBands; // highest SH degree any renderer draws with; picks the shader variant
         bool m_globalBuffersDirty = true;
 
         // Global packed data buffers (sub-ranges owned by each renderer).
@@ -282,7 +283,10 @@ namespace Gsplat
         {
             if (m_builtSplatCounts == null || m_builtSplatCounts.Length != activeGsplats.Count)
                 return true;
-            return activeGsplats.Where((t, k) => m_builtSplatCounts[k] != t.SplatCount).Any();
+            for (int k = 0; k < activeGsplats.Count; k++) // runs every frame: avoid LINQ garbage
+                if (m_builtSplatCounts[k] != activeGsplats[k].SplatCount)
+                    return true;
+            return false;
         }
 
         void UpdateRendererTransforms(List<IGsplat> activeGsplats)
@@ -302,6 +306,7 @@ namespace Gsplat
             var count = activeGsplats.Count;
             if (m_rendererParamsCache == null || m_rendererParamsCache.Length != count)
                 m_rendererParamsCache = new RendererParams[count];
+            m_drawSHBands = 0;
             for (int k = 0; k < count; k++)
             {
                 var gs = activeGsplats[k] as GsplatRenderer;
@@ -315,7 +320,7 @@ namespace Gsplat
                         // Clamp to the asset's own bands so EvalSH never reads slots that
                         // weren't copied for this renderer (the global buffers are sized to
                         // the max bands across the set).
-                        SHDegree = (uint)Mathf.Min(gs.SHDegree, activeGsplats[k].SHBands),
+                        SHDegree = (uint)Mathf.Clamp(gs.SHDegree, 0, activeGsplats[k].SHBands),
                     };
                 }
                 else
@@ -328,6 +333,8 @@ namespace Gsplat
                         SHDegree = activeGsplats[k].SHBands,
                     };
                 }
+
+                m_drawSHBands = (byte)Mathf.Max(m_drawSHBands, (int)m_rendererParamsCache[k].SHDegree);
             }
 
             m_rendererParamsBuffer.SetData(m_rendererParamsCache);
@@ -489,7 +496,7 @@ namespace Gsplat
             if (m_globalSHBands >= 4)
                 m_globalPropertyBlock.SetBuffer(k_globalSH4Buffer, m_globalSH4Buffer);
 
-            var rp = new RenderParams(m_globalMaterial.Materials[m_globalSHBands])
+            var rp = new RenderParams(m_globalMaterial.Materials[m_drawSHBands])
             {
                 worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e6f),
                 matProps = m_globalPropertyBlock

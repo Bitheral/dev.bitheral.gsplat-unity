@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added a mesh generation pipeline for `.ply` splat files, including filtering, voxel marching cubes, simplification, and output export. The `Gsplat Mesh Generator` GUI tool  can be accesed from the import menu, the tools menu (`Tools > Gsplat > Mesh Generator`), or by right-clicking a `.ply` file. The generated mesh is saved to the `GeneratedMeshes` folder as `{{ply name}}_Mesh`. ([#43](https://github.com/wuyize25/gsplat-unity/pull/43) by [@amheuer](https://github.com/amheuer))
 
+### Changed
+
+- `SH Degree` on `GsplatRenderer` now selects the matching shader variant, so lowering it also skips fetching and decoding the unused SH coefficients. Previously the variant always followed the asset's `SH Bands`. This also applies to global sorting.
+
+- Removed per-frame managed allocations from gathering cutouts, enumerating cameras, computing world bounds and gathering active renderers, which avoids GC hitches on mobile.
+
 ### Fixed
 
 - Fixed default shader and material loading when the package is embedded or installed at a nonstandard path. ([#47](https://github.com/wuyize25/gsplat-unity/pull/47) by [@azrogers](https://github.com/azrogers))

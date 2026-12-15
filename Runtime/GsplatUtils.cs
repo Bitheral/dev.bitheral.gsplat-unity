@@ -93,21 +93,17 @@ namespace Gsplat
             var localCenter = localBounds.center;
             var localExtents = localBounds.extents;
 
-            var localCorners = new[]
-            {
-                localCenter + new Vector3(localExtents.x, localExtents.y, localExtents.z),
-                localCenter + new Vector3(localExtents.x, localExtents.y, -localExtents.z),
-                localCenter + new Vector3(localExtents.x, -localExtents.y, localExtents.z),
-                localCenter + new Vector3(localExtents.x, -localExtents.y, -localExtents.z),
-                localCenter + new Vector3(-localExtents.x, localExtents.y, localExtents.z),
-                localCenter + new Vector3(-localExtents.x, localExtents.y, -localExtents.z),
-                localCenter + new Vector3(-localExtents.x, -localExtents.y, localExtents.z),
-                localCenter + new Vector3(-localExtents.x, -localExtents.y, -localExtents.z)
-            };
-
-            var worldBounds = new Bounds(transform.TransformPoint(localCorners[0]), Vector3.zero);
+            // Called every frame per renderer, so walk the 8 corners by bit pattern instead of
+            // allocating a corner array.
+            var worldBounds = new Bounds(transform.TransformPoint(localCenter + localExtents), Vector3.zero);
             for (var i = 1; i < 8; i++)
-                worldBounds.Encapsulate(transform.TransformPoint(localCorners[i]));
+            {
+                var corner = new Vector3(
+                    (i & 4) == 0 ? localExtents.x : -localExtents.x,
+                    (i & 2) == 0 ? localExtents.y : -localExtents.y,
+                    (i & 1) == 0 ? localExtents.z : -localExtents.z);
+                worldBounds.Encapsulate(transform.TransformPoint(localCenter + corner));
+            }
 
             return worldBounds;
         }

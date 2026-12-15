@@ -1,7 +1,7 @@
 ﻿// Copyright (c) 2025 Yize Wu
 // SPDX-License-Identifier: MIT
 
-using System.Linq;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -68,14 +68,24 @@ namespace Gsplat
         {
             get
             {
-                var cutouts = GsplatCutout.m_RegisteredCutouts
-                    .Where(component => component.enabled)
-                    .Where(component =>
-                        component.m_Target == GsplatCutout.Target.All ||
-                        (component.m_Target == GsplatCutout.Target.Parent && component.transform.parent == transform) ||
-                        (component.m_Target == GsplatCutout.Target.Specific && component.m_SpecifcRenderer == this)
-                    );
-                return cutouts.ToArray();
+                GatherCutouts();
+                return m_cutouts.ToArray();
+            }
+        }
+
+        // Reused every frame by Update, so gathering cutouts creates no garbage.
+        readonly List<GsplatCutout> m_cutouts = new();
+
+        void GatherCutouts()
+        {
+            m_cutouts.Clear();
+            foreach (var component in GsplatCutout.m_RegisteredCutouts)
+            {
+                if (!component.enabled) continue;
+                if (component.m_Target == GsplatCutout.Target.All ||
+                    (component.m_Target == GsplatCutout.Target.Parent && component.transform.parent == transform) ||
+                    (component.m_Target == GsplatCutout.Target.Specific && component.m_SpecifcRenderer == this))
+                    m_cutouts.Add(component);
             }
         }
 
@@ -162,7 +172,8 @@ namespace Gsplat
             if (Valid && GsplatSettings.Instance.Valid && GsplatSorter.Instance.Valid)
             {
                 m_renderer.EvaluateRefreshRequired(SortMode, SortRefreshRate - 1, CutoutsRefreshRate - 1);
-                m_renderer.DispatchInitOrder(Cutouts, transform.localToWorldMatrix, CutoutsUpdateBounds);
+                GatherCutouts();
+                m_renderer.DispatchInitOrder(m_cutouts, transform.localToWorldMatrix, CutoutsUpdateBounds);
                 // When the global sorter has merged all renderers into a single draw call,
                 // skip the per-renderer draw — GsplatSorter.DrawAll handles rendering.
                 if (!GsplatSorter.Instance.GlobalRenderEnabled)

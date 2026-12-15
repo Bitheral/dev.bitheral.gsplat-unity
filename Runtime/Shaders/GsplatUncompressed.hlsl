@@ -28,11 +28,14 @@ bool InitSplatData(SplatSource source, float4x4 modelView, out SplatCenter cente
 
 #ifndef SH_BANDS_0
 StructuredBuffer<float3> _SHBuffer;
+// SH coefficients stored per splat. Can exceed SH_COEFFS when a lower SH degree variant draws
+// a higher band asset.
+int _SHCoeffStride;
 
 void InitSH(uint id, out float3 sh[SH_COEFFS])
 {
     for (int i = 0; i < SH_COEFFS; i++)
-        sh[i] = _SHBuffer[id * SH_COEFFS + i];
+        sh[i] = _SHBuffer[id * (uint)_SHCoeffStride + i];
 }
 #endif
 
