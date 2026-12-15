@@ -12,15 +12,17 @@ How to measure Gsplat on an iPad (or iPhone) and compare the performance setting
 
 ### 2. Compare settings with the overlay
 
-Keep the camera still. After each change, wait about 5 seconds for the averages to settle, then write down the GPU time. Change one thing per row, keeping the earlier rows' changes:
+Keep the camera still. After each change, wait about 5 seconds for the averages to settle, then write down the numbers. Change one thing per row, keeping the earlier rows' changes.
 
-| Row | Change | GPU ms | CPU ms |
-|-----|--------|--------|--------|
-| A | All toggles off, SH degree = asset maximum, render scale 1.0 | | |
-| B | SH degree 0 | | |
-| C | + 16-bit sort keys | | |
-| D | + Projection prepass | | |
-| E | + Render scale 0.7 | | |
+The overlay shows **Frame** (the whole frame including waits, so 1000 / fps), **GPU**, and the main and render thread times. **Wait** is how long the main thread sat waiting for the GPU: a large wait means the app is GPU-bound, while long thread times with little wait mean it is CPU-bound.
+
+| Row | Change | Frame ms | GPU ms | Main / wait / Render ms |
+|-----|--------|----------|--------|-------------------------|
+| A | All toggles off, SH degree = asset maximum, render scale 1.0 | | | |
+| B | SH degree 0 | | | |
+| C | + 16-bit sort keys | | | |
+| D | + Projection prepass | | | |
+| E | + Render scale 0.7 | | | |
 
 For the total gain against the original package, also build commit `f75bfe3` once and record its GPU time at the same viewpoint.
 

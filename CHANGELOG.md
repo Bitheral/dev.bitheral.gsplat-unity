@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Renderers outside a camera's frustum now skip the depth and sort passes for that camera.
 
-- Added a `Gsplat Perf Overlay` component for on-device testing. It shows CPU and GPU frame times and toggles 16-bit sort keys, the projection prepass, SH degree and URP render scale at runtime. See [Mobile Testing](./Documentation~/Mobile%20Testing.md).
+- Added a `Gsplat Perf Overlay` component for on-device testing. It shows frame, main/render thread, present-wait and GPU times and toggles 16-bit sort keys, the projection prepass, SH degree and URP render scale at runtime. See [Mobile Testing](./Documentation~/Mobile%20Testing.md).
 
 ### Changed
 

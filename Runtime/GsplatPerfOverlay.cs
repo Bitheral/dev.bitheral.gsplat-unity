@@ -10,8 +10,8 @@ using UnityEngine.Rendering.Universal;
 namespace Gsplat
 {
     /// <summary>
-    /// On-device test overlay: shows CPU and GPU frame time and toggles the performance-related Gsplat settings at
-    /// runtime, so one build can compare them. GPU time needs Player Settings > Frame Timing Stats.
+    /// On-device test overlay: shows frame, thread and GPU times and toggles the performance-related Gsplat settings
+    /// at runtime, so one build can compare them. GPU time needs Player Settings > Frame Timing Stats.
     /// In the editor, toggles change the GsplatSettings asset and stay changed after Play mode.
     /// </summary>
     [AddComponentMenu("Gsplat/Gsplat Perf Overlay")]
@@ -21,23 +21,35 @@ namespace Gsplat
         public GsplatRenderer[] Renderers;
 
         readonly FrameTiming[] m_timings = new FrameTiming[1];
-        float m_cpuMs;
+        float m_frameMs; // start to end of a frame, including all waiting: 1000 / fps
         float m_gpuMs;
+        float m_mainMs;
+        float m_presentWaitMs;
+        float m_renderThreadMs;
 
         void Start()
         {
+            // Include inactive objects: the AR scene keeps its splat inactive until it is placed.
             if (Renderers == null || Renderers.Length == 0)
-                Renderers = FindObjectsByType<GsplatRenderer>(FindObjectsSortMode.None);
+                Renderers = FindObjectsByType<GsplatRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         }
+
+        // Exponential average over roughly the last second, so readings settle a few seconds after a change.
+        static float Smooth(float average, double sample) => Mathf.Lerp(average, (float)sample, 0.05f);
 
         void Update()
         {
             FrameTimingManager.CaptureFrameTimings();
             if (FrameTimingManager.GetLatestTimings(1, m_timings) == 0)
                 return;
-            // Exponential average over roughly the last second, so readings settle a few seconds after a change.
-            m_cpuMs = Mathf.Lerp(m_cpuMs, (float)m_timings[0].cpuFrameTime, 0.05f);
-            m_gpuMs = Mathf.Lerp(m_gpuMs, (float)m_timings[0].gpuFrameTime, 0.05f);
+            var timing = m_timings[0];
+            m_frameMs = Smooth(m_frameMs, timing.cpuFrameTime);
+            m_gpuMs = Smooth(m_gpuMs, timing.gpuFrameTime);
+#if UNITY_2022_1_OR_NEWER
+            m_mainMs = Smooth(m_mainMs, timing.cpuMainThreadFrameTime);
+            m_presentWaitMs = Smooth(m_presentWaitMs, timing.cpuMainThreadPresentWaitTime);
+            m_renderThreadMs = Smooth(m_renderThreadMs, timing.cpuRenderThreadFrameTime);
+#endif
         }
 
         void OnGUI()
@@ -51,7 +63,11 @@ namespace Gsplat
             foreach (var r in Renderers)
                 if (r && r.isActiveAndEnabled)
                     splats += r.SplatCount;
-            GUILayout.Label($"GPU {m_gpuMs:F1} ms   CPU {m_cpuMs:F1} ms");
+            GUILayout.Label($"Frame {m_frameMs:F1} ms ({1000f / Mathf.Max(m_frameMs, 0.1f):F0} fps)   GPU {m_gpuMs:F1} ms");
+#if UNITY_2022_1_OR_NEWER
+            // A long wait means the CPU is idle waiting on the GPU; long thread times without it mean CPU-bound.
+            GUILayout.Label($"Main {m_mainMs:F1} ms (wait {m_presentWaitMs:F1})   Render {m_renderThreadMs:F1} ms");
+#endif
             GUILayout.Label($"{splats:N0} splats");
 
             var settings = GsplatSettings.Instance;
