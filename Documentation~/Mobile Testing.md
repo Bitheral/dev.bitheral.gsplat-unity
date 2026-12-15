@@ -23,6 +23,9 @@ The overlay shows **Frame** (the whole frame including waits, so 1000 / fps), **
 | C | + 16-bit sort keys | | | |
 | D | + Projection prepass | | | |
 | E | + Render scale 0.7 | | | |
+| F | + Splat downscale 0.2 | | | |
+
+If only render scale and splat downscale change the frame time, the pixel shader (fill rate) is the bottleneck: many overlapping splats are shaded and blended per pixel. Opacity pruning at import helps the same way.
 
 For the total gain against the original package, also build commit `f75bfe3` once and record its GPU time at the same viewpoint.
 

@@ -83,6 +83,18 @@ namespace Gsplat
                             r.SHDegree = degree;
             GUILayout.EndHorizontal();
 
+            // Shrinks every splat's quad: less overdraw, so it helps when fill rate is the bottleneck.
+            if (Renderers.Length > 0 && Renderers[0])
+            {
+                float downscale = Renderers[0].SplatDownscaleFactor;
+                GUILayout.Label($"Splat downscale {downscale:F2}");
+                float next = Mathf.Round(GUILayout.HorizontalSlider(downscale, 0f, 1f) * 20f) / 20f;
+                if (next != downscale)
+                    foreach (var r in Renderers)
+                        if (r)
+                            r.SplatDownscaleFactor = next;
+            }
+
 #if GSPLAT_ENABLE_URP
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
