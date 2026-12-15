@@ -79,6 +79,16 @@ The `Brightness` option allows post-hoc scaling of the Gsplat Asset's brightness
 
 The `Async Upload` option enables streaming data from RAM to VRAM, which can help reduce lags when loading the `GsplatRenderer` or setting its enable property to true. When enabled, the renderer can optionally draw before upload completes (`Render Before Upload Complete`), which will render the asset with whatever data has been uploaded so far.
 
+### Performance on Mobile
+
+Most of the cost is drawing overlapping translucent splats, so splat count and pixel count matter most. On phones and tablets (e.g. iPad with Metal):
+
+- Lower the URP `Render Scale` (0.6–0.75), and turn off MSAA and HDR. Splats are soft, so the drop in resolution is barely visible.
+- Prune at import with `Opacity Prune Threshold`, and use a low `SH Degree` (0–1). Each lower degree selects a cheaper shader variant.
+- Enable `Use 16 Bit Sort Keys` in `Project Settings > Gsplat` to halve the sort cost, and consider `Sort Every N Frames` for static scenes.
+- Keep `Enable Global Sort` off unless splats from different renderers must interleave. It duplicates the splat data on the GPU and merges every frame.
+- On iOS, set `Application.targetFrameRate = 60`, otherwise the app is capped at 30 fps.
+
 ## Additional Documentation
 
 - [Implementation Details](./Documentation~/Implementation%20Details.md)

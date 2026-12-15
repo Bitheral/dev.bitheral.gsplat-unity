@@ -44,12 +44,14 @@ Shader "Gsplat/Global"
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
+            // half varyings: see Gsplat.shader. The fragment shader gets scaleFactor directly instead of
+            // looking up _RendererParams for every pixel.
             struct v2f
             {
-                float2 uv : TEXCOORD0;
-                nointerpolation uint rendererId : TEXCOORD1;
+                half2 uv : TEXCOORD0;
+                nointerpolation half scaleFactor : TEXCOORD1;
                 float4 vertex : SV_POSITION;
-                float4 color : COLOR;
+                half4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -77,40 +79,43 @@ Shader "Gsplat/Global"
                 if (!InitGlobalSplatData(source, center, corner, color))
                     return o;
 
+                RendererParams p = _RendererParams[source.rendererId];
+
                 #ifndef SH_BANDS_0
                 // center.modelView is already computed by InitGlobalSplatData → InitCenter.
                 float3 dir = normalize(mul(center.view, (float3x3)center.modelView));
                 float3 sh[SH_COEFFS];
                 InitGlobalSH(source, sh);
-                color.rgb += EvalSH(sh, dir, (int)_RendererParams[source.rendererId].shDegree);
+                color.rgb += EvalSH(sh, dir, (int)p.shDegree);
                 #endif
 
                 ClipCorner(corner, color.a);
 
+                // Per-splat colour work happens once here instead of once per pixel.
+                if (p.gammaToLinear)
+                    color.rgb = GammaToLinearSpace(color.rgb);
+                color.rgb *= p.brightness;
+
                 o.vertex = center.proj + float4(corner.offset.x, _ProjectionParams.x * corner.offset.y, 0, 0);
                 o.color  = color;
                 o.uv     = corner.uv;
-                o.rendererId = source.rendererId;
+                o.scaleFactor = p.scaleFactor;
                 return o;
             }
 
-            float4 frag(v2f i) : SV_Target
+            half4 frag(v2f i) : SV_Target
             {
-                RendererParams p = _RendererParams[i.rendererId];
-
-                float A = dot(i.uv, i.uv);
+                half A = dot(i.uv, i.uv);
                 if (A > 1.0) discard;
 
-                float2 absUV = abs(i.uv);
-                float maxUV = max(absUV.x, absUV.y);
+                half2 absUV = abs(i.uv);
+                half maxUV = max(absUV.x, absUV.y);
 
-                float falloff = -exp((maxUV - p.scaleFactor * 1.16) * 25 * p.scaleFactor);
-                float alpha = (exp(-A * 4.0) + falloff) * i.color.a;
+                half falloff = -exp((maxUV - i.scaleFactor * 1.16) * 25 * i.scaleFactor);
+                half alpha = (exp(-A * 4.0) + falloff) * i.color.a;
 
                 if (alpha < 1.0 / 255.0) discard;
-                if (p.gammaToLinear)
-                    return float4(GammaToLinearSpace(i.color.rgb) * alpha * p.brightness, alpha);
-                return float4(i.color.rgb * alpha * p.brightness, alpha);
+                return half4(i.color.rgb * alpha, alpha);
             }
             ENDHLSL
         }

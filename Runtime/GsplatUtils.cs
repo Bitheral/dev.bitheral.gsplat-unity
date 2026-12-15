@@ -108,6 +108,21 @@ namespace Gsplat
             return worldBounds;
         }
 
+        /// <summary>
+        /// View-space depth range of <paramref name="localBounds"/> under <paramref name="matrixMv"/>, packed for
+        /// _DepthKeyRange in DepthKey.hlsl: x = minimum depth, y = 1 / (maximum - minimum).
+        /// </summary>
+        public static Vector4 DepthKeyRange(Bounds localBounds, Matrix4x4 matrixMv)
+        {
+            // An AABB's extreme depths are center ± the extents projected onto the view z row.
+            Vector4 row = matrixMv.GetRow(2);
+            Vector3 c = localBounds.center;
+            Vector3 e = localBounds.extents;
+            float zCenter = row.x * c.x + row.y * c.y + row.z * c.z + row.w;
+            float zExtent = Mathf.Abs(row.x) * e.x + Mathf.Abs(row.y) * e.y + Mathf.Abs(row.z) * e.z;
+            return new Vector4(zCenter - zExtent, 1.0f / Mathf.Max(2.0f * zExtent, 1e-6f), 0, 0);
+        }
+
         public static uint DivRoundUp(uint x, uint y) => (x + y - 1) / y;
 
         // ─── Coordinate-frame conversion helpers ─────────────────────────────────

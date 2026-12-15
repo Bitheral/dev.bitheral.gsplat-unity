@@ -34,6 +34,8 @@ namespace Gsplat
         static readonly int k_shDegree = Shader.PropertyToID("_SHDegree");
         static readonly int k_brightness = Shader.PropertyToID("_Brightness");
         static readonly int k_scaleFactor = Shader.PropertyToID("_ScaleFactor");
+        static readonly int k_depthKey16 = Shader.PropertyToID("_DepthKey16");
+        static readonly int k_depthKeyRange = Shader.PropertyToID("_DepthKeyRange");
 
         uint m_framesBeforeRecomputeSort = 0;
         uint m_sortsBeforeRecomputeCutouts = 0;
@@ -62,8 +64,26 @@ namespace Gsplat
             CreatePropertyBlock();
         }
 
-        public void ComputeDepth(CommandBuffer cmd, Matrix4x4 matrixMv) =>
+        /// <summary>True when the last ComputeDepth wrote 16-bit keys, which need only 2 radix sort passes.</summary>
+        public bool DepthKeys16 { get; private set; }
+
+        public void ComputeDepth(CommandBuffer cmd, Matrix4x4 matrixMv)
+        {
+            var cs = m_gsplatAsset.GsplatMaterial.CalcDepthShader;
+            // Zero-size bounds would map every splat to the same key, so those keep float keys.
+            DepthKeys16 = GsplatSorter.Instance.Use16BitKeys && m_bounds.extents != Vector3.zero;
+            if (DepthKeys16)
+            {
+                cmd.SetComputeIntParam(cs, k_depthKey16, 1);
+                cmd.SetComputeVectorParam(cs, k_depthKeyRange, GsplatUtils.DepthKeyRange(m_bounds, matrixMv));
+            }
+
             m_gsplatAsset.ComputeDepth(cmd, matrixMv, SorterResource, GsplatResource);
+
+            // The depth shader is shared, so leave it in float mode for anyone else who dispatches it.
+            if (DepthKeys16)
+                cmd.SetComputeIntParam(cs, k_depthKey16, 0);
+        }
 
         Bounds ExtractBounds()
         {

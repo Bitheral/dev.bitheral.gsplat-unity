@@ -43,6 +43,9 @@ namespace Gsplat
             public GraphicsBuffer InputKeys;
             public GraphicsBuffer InputValues;
             public SupportResources Resources;
+
+            /// <summary>Low key bits to sort: 16 (2 passes) or 32 (4 passes). 0 means 32.</summary>
+            public uint KeyBits;
         }
 
         public struct SupportResources
@@ -177,8 +180,10 @@ namespace Gsplat
                 args.Resources.GlobalHistBuffer);
             cmd.DispatchCompute(m_CS, m_kernelInitDeviceRadixSort, 1, 1, 1);
 
-            // Execute the sort algorithm in 8-bit increments
-            for (uint radixShift = 0; radixShift < 32; radixShift += k_deviceRadixSortBits)
+            // Execute the sort algorithm in 8-bit increments. An even pass count leaves the result in the
+            // input buffers, which the renderer and the global merge read.
+            uint keyBits = args.KeyBits == 16 ? 16u : 32u;
+            for (uint radixShift = 0; radixShift < keyBits; radixShift += k_deviceRadixSortBits)
             {
                 cmd.SetComputeIntParam(m_CS, k_eRadixShift, (int)radixShift);
 

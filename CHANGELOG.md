@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added a mesh generation pipeline for `.ply` splat files, including filtering, voxel marching cubes, simplification, and output export. The `Gsplat Mesh Generator` GUI tool  can be accesed from the import menu, the tools menu (`Tools > Gsplat > Mesh Generator`), or by right-clicking a `.ply` file. The generated mesh is saved to the `GeneratedMeshes` folder as `{{ply name}}_Mesh`. ([#43](https://github.com/wuyize25/gsplat-unity/pull/43) by [@amheuer](https://github.com/amheuer))
 
+- Added an opt-in `Use 16 Bit Sort Keys` option to `Project Settings > Gsplat`. Depth keys are quantized to 16 bits over each renderer's depth range, so the GPU radix sort runs 2 passes instead of 4, roughly halving the sort cost. It is ignored while global sort is active.
+
 ### Changed
 
 - `SH Degree` on `GsplatRenderer` now selects the matching shader variant, so lowering it also skips fetching and decoding the unused SH coefficients. Previously the variant always followed the asset's `SH Bands`. This also applies to global sorting.
@@ -18,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Depth keys are no longer recomputed on frames where a renderer skips its sort (`Sort Every N Frames`). This also keeps the keys sorted for the global merge on those frames.
 
 - Removed per-frame managed allocations from gathering cutouts, enumerating cameras, computing world bounds and gathering active renderers, which avoids GC hitches on mobile.
+
+- The splat fragment shaders now use half precision, and the per-splat colour work (brightness, `Gamma To Linear`) runs in the vertex shader. The global shader no longer reads `_RendererParams` for every pixel. This is faster on mobile GPUs; desktop D3D compiles `half` as `float`.
 
 - In `Always` sort mode, renderers no longer check every camera's transform each frame, because they sort every frame anyway.
 

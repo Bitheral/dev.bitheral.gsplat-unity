@@ -81,6 +81,12 @@ namespace Gsplat
 
         public bool Valid => m_sortPass is { Valid: true };
 
+        /// <summary>
+        /// Whether renderers should write 16-bit depth keys. The global merge compares keys across renderers,
+        /// which each quantize over their own depth range, so it keeps float keys.
+        /// </summary>
+        public bool Use16BitKeys => GsplatSettings.Instance.Use16BitSortKeys && !GlobalRenderEnabled;
+
         public void InitSorter(ComputeShader computeShader)
         {
             m_sortPass = computeShader ? new GsplatSortPass(computeShader) : null;
@@ -229,7 +235,9 @@ namespace Gsplat
                     MatrixMv = camera.worldToCameraMatrix * gs.transform.localToWorldMatrix,
                     InputKeys = res.InputKeys,
                     InputValues = res.OrderBuffer,
-                    Resources = res.Resources
+                    Resources = res.Resources,
+                    // Other IGsplat implementations write float depths, which need all 32 bits sorted.
+                    KeyBits = gs is GsplatRenderer { DepthKeys16: true } ? 16u : 32u
                 });
             }
 

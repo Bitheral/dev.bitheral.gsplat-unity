@@ -74,6 +74,12 @@ namespace Gsplat
             "When enabled, 2+ active Gaussian splat renderers are merged into a single globally depth-sorted draw call.")]
         public bool EnableGlobalSort;
 
+        [Tooltip(
+            "Sort with 16-bit depth keys: 2 radix sort passes instead of 4, roughly halving the sort cost (useful on mobile). " +
+            "Depth is quantized over each renderer's depth range, so splats closer together than about range / 65536 " +
+            "can swap order in very deep scenes. Ignored while global sort is active.")]
+        public bool Use16BitSortKeys;
+
         public uint SplatInstanceSize;
         public uint UploadBatchSize;
         [Range(1, 20)] public uint MaxRenderOrder;
@@ -134,6 +140,7 @@ namespace Gsplat
             ComputeShader = DefaultComputeShader;
             GlobalMaterial = DefaultGlobalMaterial;
             Materials = DefaultMaterials;
+            Use16BitSortKeys = false;
             SplatInstanceSize = 128;
             UploadBatchSize = 100000;
             MaxRenderOrder = 1;

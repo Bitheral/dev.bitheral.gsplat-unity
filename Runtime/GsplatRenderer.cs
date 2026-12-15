@@ -90,6 +90,7 @@ namespace Gsplat
         }
 
         public bool ComputeSortRequired => m_renderer.ComputeSortRequired;
+        internal bool DepthKeys16 => m_renderer is { DepthKeys16: true };
         public bool ComputeCutoutsRequired => m_renderer.ComputeCutoutsRequired;
         public GsplatSortMode SortMode = GsplatSortMode.Always;
         [HideInInspector] public uint SortRefreshRate = 1;
