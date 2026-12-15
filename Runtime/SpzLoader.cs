@@ -40,10 +40,11 @@ namespace Gsplat
         // Stream index → human-readable name, matching the order written by the C++ writer
         // (load-spz.cc serializeNgsp). Used purely for error messages.
         static readonly string[] V4StreamNames = { "positions", "alphas", "colors", "scales", "rotations", "sh" };
-        // Hard cap on splat count. 128M is well above any realistic scene and keeps
-        // (long)n * stride safe for every multiplication we do (worst-case stride is
-        // 72 bytes/point for degree-4 SH, so 128M * 72 ≪ int.MaxValue).
+        // Hard cap on splat count, well above any realistic scene. Stream sizes can still exceed
+        // int.MaxValue (128M * 72 bytes/point for degree-4 SH is ~9.7 GB), so they are computed as long
+        // and checked against the 2 GB array limit before allocating.
         const uint MaxSupportedPointCount = 1u << 27;
+        const byte MaxShDegree = 4;
         // Matches the value hardcoded by the upstream C++ writer; reject anything else
         // so a malformed/hostile fractionalBits doesn't silently rescale positions.
         const byte MaxFractionalBits = 12;
@@ -116,12 +117,15 @@ namespace Gsplat
 
             byte fractionalBits = b[13];
             ValidateFractionalBits(fractionalBits);
+            byte shDegree = b[12];
+            if (shDegree > MaxShDegree)
+                throw new NotSupportedException($"SPZ SH degree {shDegree} is out of spec (max {MaxShDegree}).");
 
             return new SpzHeader
             {
                 Version = version,
                 NumPoints = BitConverter.ToUInt32(b, 8),
-                ShDegree = b[12],
+                ShDegree = shDegree,
                 FractionalBits = fractionalBits,
                 Flags = b[14],
             };
@@ -134,16 +138,30 @@ namespace Gsplat
             bool smallestThree = h.Version >= 3;
             int shDim = ShDim(h.ShDegree);
 
+            // Size every stream before reading any, so an impossible header fails before large allocations.
+            int positionsSize = StreamSize(n, float16Pos ? 6 : 9, "positions");
+            int rotationsSize = StreamSize(n, smallestThree ? 4 : 3, "rotations");
+            int shSize = StreamSize(n, shDim * 3, "sh");
+
             return new SpzData
             {
                 Header = h,
-                Positions = ReadExact(stream, float16Pos ? n * 6 : n * 9),
+                Positions = ReadExact(stream, positionsSize),
                 Alphas = ReadExact(stream, n),
                 Colors = ReadExact(stream, n * 3),
                 Scales = ReadExact(stream, n * 3),
-                Rotations = ReadExact(stream, smallestThree ? n * 4 : n * 3),
-                SH = ReadExact(stream, n * shDim * 3),
+                Rotations = ReadExact(stream, rotationsSize),
+                SH = ReadExact(stream, shSize),
             };
+        }
+
+        // n * bytesPerPoint without int overflow; byte[] can't exceed int.MaxValue elements.
+        static int StreamSize(int n, int bytesPerPoint, string name)
+        {
+            long size = (long)n * bytesPerPoint;
+            if (size > int.MaxValue)
+                throw new NotSupportedException($"SPZ: {name} stream of {size} bytes exceeds the 2 GB limit");
+            return (int)size;
         }
 
         // v4: 32-byte plaintext header, optional extensions, TOC, then N zstd-compressed streams.
@@ -167,8 +185,8 @@ namespace Gsplat
             uint tocByteOffset = BitConverter.ToUInt32(hb, 16);
             // hb[20..32] are reserved (must be zero); not validated.
 
-            if (shDegree > 4)
-                throw new NotSupportedException($"SPZ v4 SH degree {shDegree} is out of spec (max 4).");
+            if (shDegree > MaxShDegree)
+                throw new NotSupportedException($"SPZ v4 SH degree {shDegree} is out of spec (max {MaxShDegree}).");
             ValidateFractionalBits(fractionalBits);
             if (numStreams != V4ExpectedStreams)
                 throw new NotSupportedException(

@@ -25,11 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - In `Always` sort mode, renderers no longer check every camera's transform each frame, because they sort every frame anyway.
 
+- PLY loading (import and `LoadFromPlyBytes`) reports progress every 65,536 splats instead of once per splat, and maps SH properties through an array instead of a dictionary lookup per coefficient.
+
 ### Fixed
 
 - Fixed the first sort computing depth through an uninitialized `OrderBuffer` (the payload was initialized after the depth pass). On Metal this could read out of bounds.
 
 - Fixed stale splat order for frames after the last cutout is removed while using `Sort Every N Frames`. The order is now rebuilt and sorted in the same frame.
+
+- SPZ v1–3 (gzip) loading now rejects SH degrees above 4 and computes stream sizes without `int` overflow. A header claiming more data than an array can hold now fails up front instead of allocating hundreds of megabytes before reaching the end of the file.
 
 - The camera rotation refresh threshold now measures the actual rotation angle. Previously a change in Euler angles across the 0°/360° wrap counted as a large rotation and forced unnecessary sorts.
 

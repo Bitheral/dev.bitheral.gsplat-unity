@@ -197,6 +197,11 @@ namespace Gsplat
             if (!plyInfo.Valid)
                 throw new NotSupportedException("missing required properties in PLY header");
 
+            // Flatten the f_rest_k -> property index map once; a dictionary lookup per coefficient per splat is slow.
+            var shOffsets = new int[plyInfo.SHPropertyCount];
+            for (var k = 0; k < shOffsets.Length; k++)
+                shOffsets[k] = plyInfo.SHOffsets[k];
+
             // Decompose source frame into per-axis sign flips relative to Unity (RUF).
             var (posXSign, posYSign, posZSign) = GsplatUtils.AxisSigns(sourceCoordinates);
             // Quaternion conjugation: each imaginary component gets the product of the OTHER two axis signs.
@@ -215,7 +220,8 @@ namespace Gsplat
                     throw new EndOfStreamException($"unexpected end of file, got {readBytes} bytes at vertex {i}");
 
                 var properties = MemoryMarshal.Cast<byte, float>(buffer);
-                progressCallback?.Invoke("Reading vertices", i / (float)plyInfo.VertexCount);
+                if ((i & 0xFFFF) == 0)
+                    progressCallback?.Invoke("Reading vertices", i / (float)plyInfo.VertexCount);
 
                 if (GsplatUtils.Sigmoid(properties[plyInfo.OpacityOffset]) < opacityPruneThreshold)
                     continue;
@@ -226,9 +232,9 @@ namespace Gsplat
                     for (int k = 0; k < bandSize; k++)
                     {
                         float sign = GsplatUtils.ShSign(sourceCoordinates, j, k);
-                        shBandData[k * 3]     = sign * properties[plyInfo.SHOffsets[shReadOffset + k]];
-                        shBandData[k * 3 + 1] = sign * properties[plyInfo.SHOffsets[shReadOffset + k + shCoeffs]];
-                        shBandData[k * 3 + 2] = sign * properties[plyInfo.SHOffsets[shReadOffset + k + shCoeffs * 2]];
+                        shBandData[k * 3]     = sign * properties[shOffsets[shReadOffset + k]];
+                        shBandData[k * 3 + 1] = sign * properties[shOffsets[shReadOffset + k + shCoeffs]];
+                        shBandData[k * 3 + 2] = sign * properties[shOffsets[shReadOffset + k + shCoeffs * 2]];
                     }
 
                     if (j == 1) PackSH1(shBandData, PackedSH1.AsSpan((int)w * 2, 2));

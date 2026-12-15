@@ -162,6 +162,11 @@ namespace Gsplat
             if (!plyInfo.Valid)
                 throw new NotSupportedException("missing required properties in PLY header");
 
+            // Flatten the f_rest_k -> property index map once; a dictionary lookup per coefficient per splat is slow.
+            var shOffsets = new int[plyInfo.SHPropertyCount];
+            for (var k = 0; k < shOffsets.Length; k++)
+                shOffsets[k] = plyInfo.SHOffsets[k];
+
             var (posXSign, posYSign, posZSign) = GsplatUtils.AxisSigns(sourceCoordinates);
             float rotXSign = posYSign * posZSign;
             float rotYSign = posXSign * posZSign;
@@ -177,7 +182,8 @@ namespace Gsplat
                     throw new EndOfStreamException($"unexpected end of file, got {readBytes} bytes at vertex {i}");
 
                 var properties = MemoryMarshal.Cast<byte, float>(buffer);
-                progressCallback?.Invoke("Reading vertices", i / (float)plyInfo.VertexCount);
+                if ((i & 0xFFFF) == 0)
+                    progressCallback?.Invoke("Reading vertices", i / (float)plyInfo.VertexCount);
 
                 var alpha = GsplatUtils.Sigmoid(properties[plyInfo.OpacityOffset]);
                 if (alpha < opacityPruneThreshold)
@@ -201,9 +207,9 @@ namespace Gsplat
                         float sign = GsplatUtils.ShSign(sourceCoordinates, j + 1, k);
                         int idx = (int)w * shCoeffs + bandOffset + k;
                         SHs[idx] = sign * new Vector3(
-                            properties[plyInfo.SHOffsets[bandOffset + k]],
-                            properties[plyInfo.SHOffsets[bandOffset + k + shCoeffs]],
-                            properties[plyInfo.SHOffsets[bandOffset + k + shCoeffs * 2]]);
+                            properties[shOffsets[bandOffset + k]],
+                            properties[shOffsets[bandOffset + k + shCoeffs]],
+                            properties[shOffsets[bandOffset + k + shCoeffs * 2]]);
                     }
                     bandOffset += bandSize;
                 }
