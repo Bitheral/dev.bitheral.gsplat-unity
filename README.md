@@ -93,6 +93,7 @@ Most of the cost is drawing overlapping translucent splats, so splat count and p
 ## Additional Documentation
 
 - [Implementation Details](./Documentation~/Implementation%20Details.md)
+- [Mobile Testing](./Documentation~/Mobile%20Testing.md)
 
 ## Project Using Gsplat
 
